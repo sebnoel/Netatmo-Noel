@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Écran">
+<meta name="theme-color" content="#5d5a55">
+<title>Écran</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    background: #5d5a55; color: #f3f1ec; font: 16px/1.5 system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+  /* Meme cadre blanc que l'ecran, plus epais en bas. */
+  #cadre { width: min(100%, 940px, calc((100dvh - 90px) * 1.5)); padding: 2.6% 3.4% 7%; background: #f4f3ef; border-radius: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+  canvas { display: block; width: 100%; height: auto; background: #dfdfd8; border: 1px solid #c9c8c2; }
+  #barre { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; justify-content: center; font-size: 14px; }
+  button { min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  #erreur { max-width: 560px; margin: 0; padding: 10px 14px; border-radius: 6px; background: #fbe9e4; color: #6d1f0d; }
+  form { width: min(100%, 560px); padding: 24px; border-radius: 8px; background: #f4f3ef; color: #22211f; }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  form p { margin: 0 0 16px; }
+  label { display: block; margin-bottom: 6px; font-weight: 600; }
+  input { width: 100%; min-height: 44px; margin-bottom: 16px; padding: 8px 10px; border: 1px solid #77746d; border-radius: 6px; font: inherit; }
+  form button { background: #22211f; color: #fff; }
+</style>
+</head>
+<body>
+<form id="reglage" hidden>
+  <h1>Relier cette page à l'écran</h1>
+  <p>Collez l'adresse complète de votre script, celle des Secrets d'ESPHome. Elle reste dans ce navigateur et n'est jamais envoyée à GitHub.</p>
+  <label for="adresse">Adresse (…/exec?cle=…)</label>
+  <input id="adresse" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+  <button type="submit">Afficher l'écran</button>
+</form>
+<div id="cadre" hidden><canvas id="ecran" width="800" height="480" role="img" aria-label="Copie de l'écran"></canvas></div>
+<p id="erreur" role="alert" hidden></p>
+<div id="barre" hidden>
+  <span id="etat" role="status"></span>
+  <button id="actualiser" type="button">Actualiser</button>
+  <button id="changer" type="button">Changer d'adresse</button>
+</div>
+<script>
+'use strict';
+const L = 800, H = 480, MINUTES = 5, CLE = 'ecran-adresse';
+// Teintes de l'encre electronique : noir, gris fonce, gris clair, blanc.
+const TEINTES = [[34, 33, 33], [92, 92, 90], [164, 165, 160], [223, 223, 216]];
+const $ = id => document.getElementById(id);
+
+let adresse = '';
+let enCours = false;
+let derniere = 0;
+
+function memoire(valeur) {
+  try {
+    if (valeur === undefined) return localStorage.getItem(CLE) || '';
+    if (valeur) localStorage.setItem(CLE, valeur); else localStorage.removeItem(CLE);
+  } catch (e) { /* navigation privee : l'adresse ne sera pas retenue */ }
+  return valeur || '';
+}
+
+/** Verifie l'adresse collee et n'en garde que la partie utile. */
+function nettoyer(texte) {
+  let u;
+  try { u = new URL(texte.trim().replace(/^["'“«\s]+|["'”»\s]+$/g, '')); } catch (e) { return ''; }
+  const cle = u.searchParams.get('cle');
+  if (u.origin !== 'https://script.google.com' || !/\/exec$/.test(u.pathname) || !cle) return '';
+  return u.origin + u.pathname + '?cle=' + encodeURIComponent(cle);
+}
+
+/** Meme decodage que le firmware : longueur * 4 + niveau, par groupes de 5 bits. */
+function decoder(texte) {
+  if (texte.startsWith('REFUSE')) throw new Error('Le code (cle=…) est refusé. Vérifiez l\'adresse.');
+  if (texte.startsWith('ERREUR')) throw new Error('Le script n\'a pas de page à montrer pour le moment. Réessayez dans quelques minutes.');
+  if (texte.startsWith('N1:')) throw new Error('Le déploiement du script est trop ancien. Choisissez « Nouvelle version » dans Gérer les déploiements.');
+  if (!texte.startsWith('N2:')) throw new Error('Réponse inattendue du script.');
+  const image = new ImageData(L, H);
+  let pos = 0, n = 0, dec = 0;
+  for (let i = 3; i < texte.length; i++) {
+    const v = texte.charCodeAt(i) - 48;
+    if (v < 0 || v > 63 || dec > 20) throw new Error('Page illisible.');
+    n |= (v & 31) << dec;
+    dec += 5;
+    if (v >= 32) continue;
+    const t = TEINTES[n & 3], fin = pos + (n >> 2);
+    if (fin > L * H) throw new Error('Page illisible.');
+    for (; pos < fin; pos++) image.data.set([t[0], t[1], t[2], 255], pos * 4);
+    n = 0;
+    dec = 0;
+  }
+  if (pos !== L * H || dec) throw new Error('Page incomplète.');
+  return image;
+}
+
+function montrerErreur(texte) {
+  $('erreur').textContent = texte;
+  $('erreur').hidden = !texte;
+}
+
+async function actualiser() {
+  if (!adresse || enCours) return;
+  enCours = true;
+  const demandee = adresse;
+  $('etat').textContent = 'Chargement…';
+  try {
+    let rep;
+    try {
+      rep = await fetch(demandee + '&gris=4', { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(45000) });
+    } catch (e) {
+      throw new Error('Script injoignable. Vérifiez la connexion, et que le déploiement est ouvert à « Tout le monde ».');
+    }
+    if (!rep.ok) throw new Error('Le script a répondu avec une erreur (' + rep.status + ').');
+    const image = decoder(await rep.text());
+    if (demandee !== adresse) return;
+    $('ecran').getContext('2d').putImageData(image, 0, 0);
+    $('cadre').hidden = false;
+    derniere = Date.now();
+    montrerErreur('');
+  } catch (e) {
+    if (demandee === adresse) montrerErreur(e.message);
+  } finally {
+    enCours = false;
+    $('etat').textContent = derniere
+      ? 'Actualisé à ' + new Date(derniere).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+      : 'Pas encore de page';
+    if (demandee !== adresse) actualiser();
+  }
+}
+
+function afficher() {
+  $('reglage').hidden = !!adresse;
+  $('barre').hidden = !adresse;
+  if (adresse) actualiser(); else { $('cadre').hidden = true; montrerErreur(''); $('adresse').focus(); }
+}
+
+$('reglage').addEventListener('submit', e => {
+  e.preventDefault();
+  const a = nettoyer($('adresse').value);
+  if (!a) return montrerErreur('Cette adresse ne convient pas. Elle doit commencer par https://script.google.com/ et contenir /exec?cle=…');
+  $('adresse').value = '';
+  montrerErreur('');
+  derniere = 0;
+  adresse = memoire(a);
+  afficher();
+});
+$('actualiser').addEventListener('click', actualiser);
+$('changer').addEventListener('click', () => { adresse = memoire(''); afficher(); });
+setInterval(() => { if (!document.hidden) actualiser(); }, MINUTES * 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - derniere > 60000) actualiser(); });
+
+adresse = nettoyer(memoire());
+afficher();
+</script>
+</body>
+</html>
