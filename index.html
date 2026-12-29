@@ -58,7 +58,7 @@
 <p id="erreur" role="alert" hidden></p>
 <div id="barre" hidden>
   <span id="etat" role="status"></span>
-  <button id="basculer" type="button">Voir la marée</button>
+  <button id="basculer" type="button">Saint-Lunaire</button>
   <button id="actualiser" type="button">Actualiser</button>
   <button id="plein" type="button">Plein écran</button>
   <button id="partager" type="button">Partager</button>
@@ -244,7 +244,7 @@ function sortir() {
 function choisirPage(p) {
   page = p === 'maree' ? 'maree' : '';
   try { localStorage.setItem('ecran-page', page); } catch (e) { /* navigation privee */ }
-  $('basculer').textContent = page ? 'Voir les Arcs' : 'Voir la marée';
+  $('basculer').textContent = page ? 'Les Arcs' : 'Saint-Lunaire';
   $('credit').hidden = !page || !adresse;
 }
 
