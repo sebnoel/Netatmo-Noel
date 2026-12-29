@@ -152,13 +152,18 @@ async function actualiser() {
   if (!adresse || enCours) return;
   enCours = true;
   const demandee = adresse, pageDemandee = page;
+  let retard = false;
   const perimee = () => demandee !== adresse || pageDemandee !== page;
   $('etat').textContent = 'Chargement…';
   try {
     let rep;
-    try {
+    for (let essai = 1; !rep; essai++) try {
       rep = await fetch(demandee + '&gris=4' + (pageDemandee ? '&page=' + pageDemandee : ''), { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(45000) });
     } catch (e) {
+      // Coupure passagere (reseau au reveil de l'appareil, Google occupe) : deux autres essais.
+      if (essai < 3 && !perimee()) { await new Promise(f => setTimeout(f, essai * 4000)); if (!perimee()) continue; }
+      if (perimee()) return;
+      if (derniere && Date.now() - derniere < 20 * 60000) { retard = true; return; }
       throw new Error('Script injoignable. Vérifiez la connexion, et que le déploiement est ouvert à « Tout le monde ».');
     }
     if (!rep.ok) throw new Error('Le script a répondu avec une erreur (' + rep.status + ').');
@@ -175,6 +180,11 @@ async function actualiser() {
     $('etat').textContent = derniere
       ? 'Actualisé à ' + new Date(derniere).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
       : 'Pas encore de page';
+    if (retard) {
+      // Une image recente est affichee : pas d'alerte, juste un nouvel essai.
+      $('etat').textContent += ' (nouvel essai dans 1 min)';
+      setTimeout(actualiser, 60000);
+    }
     if (perimee()) actualiser();
   }
 }
