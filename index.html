@@ -69,6 +69,7 @@ const TEINTES = [[34, 33, 33], [92, 92, 90], [164, 165, 160], [223, 223, 216]];
 const $ = id => document.getElementById(id);
 
 let adresse = '';
+let famille = false;  // page ouverte par un lien partage : sans reglages
 let enCours = false;
 let derniere = 0;
 
@@ -78,6 +79,15 @@ function memoire(valeur) {
     if (valeur) localStorage.setItem(CLE, valeur); else localStorage.removeItem(CLE);
   } catch (e) { /* navigation privee : l'adresse ne sera pas retenue */ }
   return valeur || '';
+}
+
+/** Retient qu'on est venu par un lien partage, si l'icone de l'ecran d'accueil perd la fin du lien. */
+function memoireFamille(valeur) {
+  try {
+    if (valeur === undefined) return localStorage.getItem('ecran-famille') === '1';
+    if (valeur) localStorage.setItem('ecran-famille', '1'); else localStorage.removeItem('ecran-famille');
+  } catch (e) { /* navigation privee */ }
+  return !!valeur;
 }
 
 /** Verifie l'adresse collee et n'en garde que la partie utile. */
@@ -105,7 +115,7 @@ function lireLien() {
 
 /** Meme decodage que le firmware : longueur * 4 + niveau, par groupes de 5 bits. */
 function decoder(texte) {
-  if (texte.startsWith('REFUSE')) throw new Error('Le code (cle=…) est refusé. Vérifiez l\'adresse.');
+  if (texte.startsWith('REFUSE')) throw new Error(famille ? 'Ce lien n\'est plus valable. Demandez qu\'on vous en renvoie un.' : 'Le code (cle=…) est refusé. Vérifiez l\'adresse.');
   if (texte.startsWith('ERREUR')) throw new Error('Le script n\'a pas de page à montrer pour le moment. Réessayez dans quelques minutes.');
   if (texte.startsWith('N1:')) throw new Error('Le déploiement du script est trop ancien. Choisissez « Nouvelle version » dans Gérer les déploiements.');
   if (!texte.startsWith('N2:')) throw new Error('Réponse inattendue du script.');
@@ -176,6 +186,8 @@ $('reglage').addEventListener('submit', e => {
   montrerErreur('');
   derniere = 0;
   adresse = memoire(a);
+  famille = memoireFamille(false);
+  reglerBoutons();
   afficher();
 });
 $('actualiser').addEventListener('click', actualiser);
@@ -222,7 +234,8 @@ function sortir() {
 }
 
 $('plein').addEventListener('click', entrer);
-$('cadre').addEventListener('click', sortir);
+// Toucher l'image : quitte le plein ecran, sinon actualise.
+$('cadre').addEventListener('click', () => { if (document.body.classList.contains('plein')) sortir(); else actualiser(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') sortir(); });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) sortir(); });
 document.addEventListener('visibilitychange', () => { if (document.body.classList.contains('plein')) garderAllume(); });
@@ -230,11 +243,16 @@ document.addEventListener('visibilitychange', () => { if (document.body.classLis
 setInterval(() => { if (!document.hidden) actualiser(); }, MINUTES * 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - derniere > 60000) actualiser(); });
 
+function reglerBoutons() {
+  for (const id of ['actualiser', 'partager', 'changer']) $(id).hidden = famille;
+}
+
 function demarrer() {
   const partage = lireLien(), gardee = nettoyer(memoire());
   // Avec un lien partage, rien a saisir ni a regler. On ne remplace jamais une adresse deja retenue.
-  if (partage && !gardee) memoire(partage);
-  $('changer').hidden = $('partager').hidden = !!partage;
+  if (partage && !gardee) { memoire(partage); memoireFamille(true); }
+  famille = !!partage || (!!gardee && memoireFamille());
+  reglerBoutons();
   adresse = partage || gardee;
   derniere = 0;
   afficher();
