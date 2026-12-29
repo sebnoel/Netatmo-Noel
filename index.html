@@ -57,6 +57,7 @@
   <span id="etat" role="status"></span>
   <button id="actualiser" type="button">Actualiser</button>
   <button id="plein" type="button">Plein écran</button>
+  <button id="partager" type="button">Partager</button>
   <button id="changer" type="button">Changer d'adresse</button>
 </div>
 <p id="aide" role="status" hidden>Touchez l'image pour quitter</p>
@@ -86,6 +87,20 @@ function nettoyer(texte) {
   const cle = u.searchParams.get('cle');
   if (u.origin !== 'https://script.google.com' || !/\/exec$/.test(u.pathname) || !cle) return '';
   return u.origin + u.pathname + '?cle=' + encodeURIComponent(cle);
+}
+
+/** Lien a donner a la famille. L'adresse est apres le #, partie que le navigateur n'envoie pas a GitHub. */
+function lienFamille() {
+  const u = new URL(adresse), id = u.pathname.match(/^\/macros\/s\/([\w-]+)\/exec$/);
+  return location.origin + location.pathname + '#' +
+    (id ? id[1] + '/' + encodeURIComponent(u.searchParams.get('cle')) : encodeURIComponent(adresse));
+}
+
+/** Adresse contenue dans un lien partage, ou '' s'il n'y en a pas. */
+function lireLien() {
+  const h = location.hash.slice(1), m = h.match(/^([\w-]+)\/([^/]+)$/);
+  if (m) return nettoyer('https://script.google.com/macros/s/' + m[1] + '/exec?cle=' + m[2]);
+  try { return nettoyer(decodeURIComponent(h)); } catch (e) { return ''; }
 }
 
 /** Meme decodage que le firmware : longueur * 4 + niveau, par groupes de 5 bits. */
@@ -164,6 +179,13 @@ $('reglage').addEventListener('submit', e => {
   afficher();
 });
 $('actualiser').addEventListener('click', actualiser);
+$('partager').addEventListener('click', async () => {
+  const url = lienFamille();
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Écran des Arcs', url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); $('etat').textContent = 'Lien copié'; } catch (e) { prompt('Copiez ce lien :', url); }
+});
 $('changer').addEventListener('click', () => { adresse = memoire(''); afficher(); });
 // ---- Plein ecran
 let veille = null, minuterieAide = 0;
@@ -208,8 +230,18 @@ document.addEventListener('visibilitychange', () => { if (document.body.classLis
 setInterval(() => { if (!document.hidden) actualiser(); }, MINUTES * 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - derniere > 60000) actualiser(); });
 
-adresse = nettoyer(memoire());
-afficher();
+function demarrer() {
+  const partage = lireLien(), gardee = nettoyer(memoire());
+  // Avec un lien partage, rien a saisir ni a regler. On ne remplace jamais une adresse deja retenue.
+  if (partage && !gardee) memoire(partage);
+  $('changer').hidden = $('partager').hidden = !!partage;
+  adresse = partage || gardee;
+  derniere = 0;
+  afficher();
+  if (location.hash && !partage) montrerErreur('Ce lien est incomplet. Demandez qu\'on vous le renvoie.');
+}
+window.addEventListener('hashchange', demarrer);
+demarrer();
 </script>
 </body>
 </html>
