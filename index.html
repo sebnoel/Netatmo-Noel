@@ -143,6 +143,24 @@ function decoder(texte) {
   return image;
 }
 
+// Pastille d'etat de l'ecran, a droite de "Les Arcs 1600".
+const ETATS = { actif: ['Écran actif', '#2f9e5b', true], pause: ['Pause de nuit', '#6b7a99', false], veille: ['En veille', '#6b7a99', false], muet: ['Sans signal', '#d9730d', true] };
+function pastille(ctx, etat) {
+  if (!ETATS[etat]) return;
+  const [nom, couleur, plein] = ETATS[etat];
+  ctx.font = '500 14px -apple-system, system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#4a4a48';
+  ctx.fillText(nom, 288, 426);
+  const x = 288 - ctx.measureText(nom).width - 11;
+  ctx.beginPath();
+  ctx.arc(x, 425.5, plein ? 5 : 4.25, 0, 2 * Math.PI);
+  ctx.fillStyle = ctx.strokeStyle = couleur;
+  ctx.lineWidth = 1.5;
+  if (plein) ctx.fill(); else ctx.stroke();
+}
+
 function montrerErreur(texte) {
   $('erreur').textContent = texte;
   $('erreur').hidden = !texte;
@@ -158,7 +176,7 @@ async function actualiser() {
   try {
     let rep;
     for (let essai = 1; !rep; essai++) try {
-      rep = await fetch(demandee + '&gris=4' + (pageDemandee ? '&page=' + pageDemandee : ''), { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(45000) });
+      rep = await fetch(demandee + '&gris=4' + (pageDemandee ? '&page=' + pageDemandee : famille ? '' : '&etat=1'), { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(45000) });
     } catch (e) {
       // Coupure passagere (reseau au reveil de l'appareil, Google occupe) : deux autres essais.
       if (essai < 3 && !perimee()) { await new Promise(f => setTimeout(f, essai * 4000)); if (!perimee()) continue; }
@@ -167,9 +185,11 @@ async function actualiser() {
       throw new Error('Script injoignable. Vérifiez la connexion, et que le déploiement est ouvert à « Tout le monde ».');
     }
     if (!rep.ok) throw new Error('Le script a répondu avec une erreur (' + rep.status + ').');
-    const image = decoder(await rep.text());
+    const recu = (await rep.text()).match(/^(?:E:(\w+) )?([^]*)$/), image = decoder(recu[2]);
     if (perimee()) return;
-    $('ecran').getContext('2d').putImageData(image, 0, 0);
+    const ctx = $('ecran').getContext('2d');
+    ctx.putImageData(image, 0, 0);
+    if (!pageDemandee) pastille(ctx, recu[1]);
     $('cadre').hidden = false;
     derniere = Date.now();
     montrerErreur('');
